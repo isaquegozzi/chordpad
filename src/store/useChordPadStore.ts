@@ -230,13 +230,16 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
 {end_of_verse}
 `,
     };
-    const saved = await dbSaveSong(song);
     set((state) => ({
-      songs: [saved, ...state.songs],
-      activeSongId: saved.id,
+      songs: [song, ...state.songs],
+      activeSongId: song.id,
       activeView: 'editor',
       transposeOffset: 0,
       capoOverride: null,
+    }));
+    const saved = await dbSaveSong(song);
+    set((state) => ({
+      songs: state.songs.map((s) => (s.id === saved.id ? { ...s, updatedAt: saved.updatedAt } : s)),
     }));
     return saved;
   },
@@ -344,12 +347,12 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-    const saved = await dbSaveSetlist(record);
     set((state) => ({
-      setlists: [saved, ...state.setlists],
-      activeSetlistId: saved.id,
+      setlists: [record, ...state.setlists],
+      activeSetlistId: record.id,
       activeView: 'setlists',
     }));
+    const saved = await dbSaveSetlist(record);
     return saved;
   },
 
