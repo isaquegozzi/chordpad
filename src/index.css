@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --cp-bg: #fafaf9;
+  --cp-surface: #ffffff;
+  --cp-surface-2: #f4f4f5;
+  --cp-border: #e4e4e7;
+  --cp-text: #18181b;
+  --cp-muted: #52525b;
+  --cp-accent: #d97706;
+  --cp-accent-soft: rgba(217, 119, 6, 0.12);
+  --cp-chord: #b45309;
+  --cp-chord-hover: #92400e;
+  --cp-section-bg: #f4f4f5;
+  --cp-section-border: #d97706;
+  --cp-danger: #dc2626;
+  --cp-scrollbar-track: #f4f4f5;
+  --cp-scrollbar-thumb: #a1a1aa;
+
+  accent-color: var(--cp-accent);
+  scrollbar-color: var(--cp-scrollbar-thumb) var(--cp-scrollbar-track);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --cp-bg: #09090b;
+  --cp-surface: #111114;
+  --cp-surface-2: #18181c;
+  --cp-border: #27272a;
+  --cp-text: #f4f4f5;
+  --cp-muted: #a1a1aa;
+  --cp-accent: #f59e0b;
+  --cp-accent-soft: rgba(245, 158, 11, 0.14);
+  --cp-chord: #fbbf24;
+  --cp-chord-hover: #fde68a;
+  --cp-section-bg: #18181c;
+  --cp-section-border: #f59e0b;
+  --cp-danger: #f87171;
+  --cp-scrollbar-track: #111114;
+  --cp-scrollbar-thumb: #3f3f46;
+
+  accent-color: var(--cp-accent);
+  scrollbar-color: var(--cp-scrollbar-thumb) var(--cp-scrollbar-track);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --cp-bg: #09090b;
+    --cp-surface: #111114;
+    --cp-surface-2: #18181c;
+    --cp-border: #27272a;
+    --cp-text: #f4f4f5;
+    --cp-muted: #a1a1aa;
+    --cp-accent: #f59e0b;
+    --cp-accent-soft: rgba(245, 158, 11, 0.14);
+    --cp-chord: #fbbf24;
+    --cp-chord-hover: #fde68a;
+    --cp-section-bg: #18181c;
+    --cp-section-border: #f59e0b;
+    --cp-danger: #f87171;
+    --cp-scrollbar-track: #111114;
+    --cp-scrollbar-thumb: #3f3f46;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--cp-bg);
+  color: var(--cp-text);
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Native <dialog> best practices */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--cp-border);
+  border-radius: 1rem;
+  background-color: var(--cp-surface);
+  color: var(--cp-text);
+  max-width: min(94vw, 44rem);
+  max-height: 90dvh;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.5);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Stage Mode high-contrast themes */
+.stage-theme-oled {
+  color-scheme: dark;
+  --stage-bg: #000000;
+  --stage-surface: #0d0d10;
+  --stage-border: #26262a;
+  --stage-text: #ffffff;
+  --stage-muted: #a1a1aa;
+  --stage-chord: #fbbf24;
+  --stage-section-border: #38bdf8;
+}
+
+.stage-theme-sepia {
+  color-scheme: light;
+  --stage-bg: #f6eedc;
+  --stage-surface: #ece0c8;
+  --stage-border: #d5c4a1;
+  --stage-text: #28221b;
+  --stage-muted: #6c5d49;
+  --stage-chord: #9a3412;
+  --stage-section-border: #b45309;
+}
+
+.stage-theme-daylight {
+  color-scheme: light;
+  --stage-bg: #ffffff;
+  --stage-surface: #f4f4f5;
+  --stage-border: #d4d4d8;
+  --stage-text: #09090b;
+  --stage-muted: #52525b;
+  --stage-chord: #1d4ed8;
+  --stage-section-border: #1d4ed8;
+}
+
+/* Crisp Chord-over-Lyric sheet rendering */
+.chord-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  row-gap: 0.35em;
+  line-height: 1.35;
+}
+
+.chord-segment {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  vertical-align: bottom;
+}
+
+.chord-badge {
+  font-family:
+    'JetBrains Mono',
+    'Fira Code',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+  font-weight: 700;
+  font-size: 0.85em;
+  line-height: 1.15;
+  padding-right: 0.35em;
+  margin-bottom: 0.08em;
+  color: var(--sheet-chord, var(--cp-chord));
+  user-select: text;
+}
+
+.chord-badge-interactive {
+  cursor: pointer;
+  border-radius: 0.25rem;
+  padding: 0.02em 0.24em 0.02em 0.14em;
+  margin-left: -0.14em;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.chord-badge-interactive:hover,
+.chord-badge-interactive:focus-visible {
+  background-color: var(--cp-accent-soft);
+  color: var(--cp-chord-hover);
+  outline: none;
+}
+
+.chord-lyric-text {
+  white-space: pre-wrap;
+}
+
+.sheet-columns-2 {
+  column-count: 2;
+  column-gap: 2.5rem;
+}
+
+.sheet-section {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Vector PDF / Clean Print layout */
+.print-only-container {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm 15mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-song-page {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .print-song-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-sheet {
+    --sheet-chord: #0f172a;
+    color: #111827 !important;
+  }
+
+  .print-sheet .chord-badge {
+    color: #0f172a !important;
+    font-weight: 800;
+  }
+
+  .sheet-section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
