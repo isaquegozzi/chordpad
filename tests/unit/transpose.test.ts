@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_MAJOR_KEYS,
   applyCapo,
   collectChords,
   detectKey,
@@ -11,6 +12,7 @@ import {
   transposeChord,
   transposeChordProText,
   transposeDocument,
+  transposeKey,
 } from '@/core/music';
 
 function chordList(raw: string, semitones: number, pref: 'auto' | 'sharps' | 'flats' = 'auto') {
@@ -98,6 +100,83 @@ describe('enharmonic transposition engine', () => {
     const src = '{title: Test}\n{key: G}\n[G]Grace and [D/F#]peace in [Em]every [C]step';
     const out = transposeChordProText(src, -2);
     expect(out).toBe('{title: Test}\n{key: F}\n[F]Grace and [C/E]peace in [Dm]every [Bb]step');
+  });
+
+  it('preserves {sot}...{eot}, {start_of_tab}...{end_of_tab}, and # comment lines untouched', () => {
+    const src = [
+      '{title: Tab & Comments}',
+      '# [G] Comment chord and {key: C} must stay untouched',
+      '  # Indented [Em7] comment must stay untouched',
+      '{key: G}',
+      '[G]Verse [D/F#]line',
+      '{sot: Intro}',
+      'e|--[G]--0--2--3--|',
+      'B|--[D]--3--2--0--|',
+      '{key: A}',
+      '{eot}',
+      '{start_of_tab}',
+      'G|--[Em]--0--[C]--|',
+      '{end_of_tab}',
+      '{START_OF_TAB: Solo}',
+      'D|--[Am]--2--[D7]--|',
+      '{END_OF_TAB}',
+      '[Em]Chorus [C]line',
+    ].join('\r\n');
+
+    const expected = [
+      '{title: Tab & Comments}',
+      '# [G] Comment chord and {key: C} must stay untouched',
+      '  # Indented [Em7] comment must stay untouched',
+      '{key: F}',
+      '[F]Verse [C/E]line',
+      '{sot: Intro}',
+      'e|--[G]--0--2--3--|',
+      'B|--[D]--3--2--0--|',
+      '{key: A}',
+      '{eot}',
+      '{start_of_tab}',
+      'G|--[Em]--0--[C]--|',
+      '{end_of_tab}',
+      '{START_OF_TAB: Solo}',
+      'D|--[Am]--2--[D7]--|',
+      '{END_OF_TAB}',
+      '[Dm]Chorus [Bb]line',
+    ].join('\r\n');
+
+    expect(transposeChordProText(src, -2)).toBe(expected);
+  });
+
+  it('supports Gb in ALL_MAJOR_KEYS and transposes/respells accurately to Gb', () => {
+    expect(ALL_MAJOR_KEYS.map((k) => k.display)).toContain('Gb');
+    expect(ALL_MAJOR_KEYS.map((k) => k.display)).toContain('F#');
+
+    const gbKey = parseKey('Gb')!;
+    const gSong = '{key: G}\n[G] [D/F#] [Em7] [C9]';
+
+    const docInGb = transposeDocument(parseChordPro(gSong), -1, { targetKey: gbKey });
+    expect(docInGb.metadata.key).toBe('Gb');
+    expect(collectChords(docInGb).map((c) => c.display)).toEqual(['Gb', 'Db/F', 'Ebm7', 'B9']);
+
+    expect(transposeChordProText(gSong, -1, { targetKey: gbKey })).toBe(
+      '{key: Gb}\n[Gb] [Db/F] [Ebm7] [B9]',
+    );
+
+    // Zero-semitone enharmonic respelling F# -> Gb
+    const fSharpSong = '{key: F#}\n[F#] [C#] [D#m7] [B]';
+    expect(transposeChordProText(fSharpSong, 0, { targetKey: gbKey })).toBe(
+      '{key: Gb}\n[Gb] [Db] [Ebm7] [B]',
+    );
+
+    // Zero-semitone no-op without targetKey preserves existing Gb untouched
+    const gbSong = '{key: Gb}\n[Gb] [Db]';
+    expect(transposeChordProText(gbSong, 0)).toBe(gbSong);
+
+    // transposeKey at 0 semitones in 'auto' mode preserves non-canonical key spellings
+    expect(transposeKey(parseKey('Gb')!, 0, 'auto').display).toBe('Gb');
+    expect(transposeKey(parseKey('C#')!, 0, 'auto').display).toBe('C#');
+    expect(transposeKey(parseKey('D#m')!, 0, 'auto').display).toBe('D#m');
+    // Explicit sharp/flat preference still respells at 0 semitones
+    expect(transposeKey(parseKey('Gb')!, 0, 'sharps').display).toBe('F#');
   });
 
   it('preserves exact pitch classes across a full 12-semitone chromatic cycle', () => {

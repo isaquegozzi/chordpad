@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Pause, Play, Plus, Volume2, VolumeX } from 'lucide-react';
 import { ModalDialog } from '@/components/ModalDialog';
-import { GUITAR_TUNING_NOTES, metronome, playReferencePitch } from '@/core/audio';
+import { GUITAR_TUNING_NOTES, metronome, parseBeatsPerBar, playReferencePitch } from '@/core/audio';
 import { getTranslations } from '@/i18n/translations';
 import { useChordPadStore } from '@/store/useChordPadStore';
 
@@ -26,12 +26,15 @@ export function AudioToolsModal() {
   const activeSong = songs.find((s) => s.id === activeSongId);
 
   const [bpm, setBpm] = useState(activeSong?.tempo ?? 90);
-  const [beatsPerBar, setBeatsPerBar] = useState(4);
+  const [beatsPerBar, setBeatsPerBar] = useState(() =>
+    parseBeatsPerBar(activeSong?.timeSignature),
+  );
   const [running, setRunning] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentBeat, setCurrentBeat] = useState(-1);
   const tapTimesRef = useRef<number[]>([]);
 
+  // Lifecycle effect: subscribe while modal is open and stop metronome only on close/unmount
   useEffect(() => {
     if (!audioToolOpen) {
       metronome.stop();
@@ -39,26 +42,38 @@ export function AudioToolsModal() {
       setCurrentBeat(-1);
       return;
     }
-    const songBpm = activeSong?.tempo ?? 90;
-    const songBeats = activeSong?.timeSignature?.startsWith('3')
-      ? 3
-      : activeSong?.timeSignature?.startsWith('6')
-        ? 6
-        : activeSong?.timeSignature?.startsWith('2')
-          ? 2
-          : 4;
-    setBpm(songBpm);
-    setBeatsPerBar(songBeats);
-    metronome.setBpm(songBpm);
-    metronome.setBeatsPerBar(songBeats);
-    metronome.setMuted(muted);
 
     const unsub = metronome.subscribe((beat) => setCurrentBeat(beat));
     return () => {
       unsub();
       metronome.stop();
+      setRunning(false);
+      setCurrentBeat(-1);
     };
-  }, [audioToolOpen, activeSong?.tempo, activeSong?.timeSignature, muted]);
+  }, [audioToolOpen]);
+
+  // Sync song tempo and time signature into local state without stopping a running metronome
+  useEffect(() => {
+    if (!audioToolOpen) return;
+    setBpm(activeSong?.tempo ?? 90);
+    setBeatsPerBar(parseBeatsPerBar(activeSong?.timeSignature));
+  }, [audioToolOpen, activeSong?.id, activeSong?.tempo, activeSong?.timeSignature]);
+
+  // Live in-place parameter updates to the running metronome engine
+  useEffect(() => {
+    if (!audioToolOpen) return;
+    metronome.setBpm(bpm);
+  }, [audioToolOpen, bpm]);
+
+  useEffect(() => {
+    if (!audioToolOpen) return;
+    metronome.setBeatsPerBar(beatsPerBar);
+  }, [audioToolOpen, beatsPerBar]);
+
+  useEffect(() => {
+    if (!audioToolOpen) return;
+    metronome.setMuted(muted);
+  }, [audioToolOpen, muted]);
 
   const applyBpm = (next: number) => {
     const clamped = Math.max(40, Math.min(240, Math.round(next)));
@@ -104,6 +119,7 @@ export function AudioToolsModal() {
             </h2>
             <button
               type="button"
+              data-testid="audio-metronome-mute"
               onClick={() => {
                 const next = !muted;
                 setMuted(next);
@@ -117,12 +133,13 @@ export function AudioToolsModal() {
           </div>
 
           {/* Beat visual dots */}
-          <div className="flex items-center justify-center gap-3 py-2">
+          <div data-testid="audio-metronome-dots" className="flex items-center justify-center gap-3 py-2">
             {Array.from({ length: beatsPerBar }, (_, idx) => {
               const active = running && currentBeat === idx;
               return (
                 <div
                   key={idx}
+                  data-testid="audio-metronome-dot"
                   className={[
                     'h-4 w-4 rounded-full transition-all duration-75',
                     active
@@ -209,6 +226,7 @@ export function AudioToolsModal() {
               </button>
               <button
                 type="button"
+                data-testid="audio-metronome-toggle"
                 onClick={() => {
                   metronome.setBpm(bpm);
                   metronome.setBeatsPerBar(beatsPerBar);

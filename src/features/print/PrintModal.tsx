@@ -6,6 +6,7 @@ import {
   applyCapo,
   detectKey,
   getSemitoneDistance,
+  mod12,
   parseKey,
   parseSong,
   transposeDocument,
@@ -36,6 +37,7 @@ export function PrintModal() {
     setlists,
     settings,
     transposeOffset,
+    transposeTargetKey,
     capoOverride,
   } = useChordPadStore();
 
@@ -56,20 +58,28 @@ export function PrintModal() {
 
       const rawDoc = parseSong(song.content);
       const sourceKey = detectKey(rawDoc);
-      const sounding = sourceKey
-        ? transposeKey(sourceKey, transposeOffset, settings.enharmonicPreference)
-        : null;
+      const parsedExplicitTarget = transposeTargetKey ? parseKey(transposeTargetKey) : null;
+      const explicitTargetKey =
+        parsedExplicitTarget &&
+        sourceKey &&
+        parsedExplicitTarget.root.pitchClass ===
+          mod12(sourceKey.root.pitchClass + transposeOffset) &&
+        parsedExplicitTarget.mode === sourceKey.mode
+          ? parsedExplicitTarget
+          : null;
+      const effectivePreference = explicitTargetKey ? 'auto' : settings.enharmonicPreference;
+      const sounding =
+        explicitTargetKey ??
+        (sourceKey ? transposeKey(sourceKey, transposeOffset, settings.enharmonicPreference) : null);
       const capo = capoOverride ?? song.capo ?? 0;
 
       const transposed = transposeDocument(rawDoc, transposeOffset, {
-        preference: settings.enharmonicPreference,
+        ...(explicitTargetKey ? { targetKey: explicitTargetKey } : {}),
+        preference: effectivePreference,
       });
-      const finalDoc =
-        capo > 0 ? applyCapo(transposed, capo, settings.enharmonicPreference) : transposed;
+      const finalDoc = capo > 0 ? applyCapo(transposed, capo, effectivePreference) : transposed;
       const played =
-        sounding && capo > 0
-          ? transposeKey(sounding, -capo, settings.enharmonicPreference)
-          : sounding;
+        sounding && capo > 0 ? transposeKey(sounding, -capo, effectivePreference) : sounding;
 
       return {
         headerTitle: song.title,
@@ -106,19 +116,19 @@ export function PrintModal() {
         const sounding = overrideKey ?? sourceKey;
         const capo = item.capoOverride ?? song.capo ?? 0;
 
-        const transposed =
-          semitones !== 0
-            ? transposeDocument(rawDoc, semitones, {
-                targetKey: sounding,
-                preference: settings.enharmonicPreference,
-              })
-            : rawDoc;
+        const effectivePreference = overrideKey ? 'auto' : settings.enharmonicPreference;
+        const needsTranspose =
+          semitones !== 0 || (overrideKey !== null && overrideKey.display !== sourceKey?.display);
+        const transposed = needsTranspose
+          ? transposeDocument(rawDoc, semitones, {
+              targetKey: sounding,
+              preference: effectivePreference,
+            })
+          : rawDoc;
         const finalDoc =
-          capo > 0 ? applyCapo(transposed, capo, settings.enharmonicPreference) : transposed;
+          capo > 0 ? applyCapo(transposed, capo, effectivePreference) : transposed;
         const played =
-          sounding && capo > 0
-            ? transposeKey(sounding, -capo, settings.enharmonicPreference)
-            : sounding;
+          sounding && capo > 0 ? transposeKey(sounding, -capo, effectivePreference) : sounding;
 
         list.push({
           id: item.id,
@@ -142,7 +152,15 @@ export function PrintModal() {
     }
 
     return { headerTitle: '', headerSubtitle: '', entries: [] };
-  }, [print, songs, setlists, settings.enharmonicPreference, transposeOffset, capoOverride]);
+  }, [
+    print,
+    songs,
+    setlists,
+    settings.enharmonicPreference,
+    transposeOffset,
+    transposeTargetKey,
+    capoOverride,
+  ]);
 
   const printableBody = (
     <div className="space-y-8 text-zinc-900">

@@ -81,7 +81,7 @@ export function ModalDialog({
         if (dialogRef.current) dialogRef.current.returnValue = '';
         onClose();
       }}
-      className={maxWidthClass}
+      className={['no-print', maxWidthClass].filter(Boolean).join(' ')}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="flex flex-col max-h-[88dvh]">

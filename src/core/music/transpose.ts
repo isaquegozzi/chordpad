@@ -165,6 +165,9 @@ export function transposeKey(
   semitones: number,
   preference: EnharmonicPreference = 'auto',
 ): KeySignature {
+  if (semitones === 0 && preference === 'auto') {
+    return key;
+  }
   const nextPc = mod12(key.root.pitchClass + semitones);
   return createKeySignature(nextPc, key.mode, preference);
 }
@@ -343,9 +346,13 @@ export function suggestCapoPositions(
   return suggestions;
 }
 
+const DIRECTIVE_LINE_REGEX = /^\{\s*([a-zA-Z0-9_-]+)(?:\s*:\s*(.*?))?\s*\}$/;
+const KEY_DIRECTIVE_LINE_REGEX = /^(\s*\{\s*(?:key|k)\s*:\s*)(.*?)(\s*\}\s*)$/i;
+
 /**
  * Transposes raw ChordPro text in place, preserving original whitespace,
- * directives, and formatting while updating `{key:}` and inline `[Chord]` tokens.
+ * directives, `#` comment lines, and `{sot}...{eot}` / `{start_of_tab}...{end_of_tab}`
+ * tablature blocks while updating `{key:}` and inline `[Chord]` tokens.
  */
 export function transposeChordProText(
   raw: string,
@@ -353,8 +360,38 @@ export function transposeChordProText(
   options: TransposeOptions = {},
 ): string {
   const preference = options.preference ?? 'auto';
-  const keyMatch = /\{\s*(?:key|k)\s*:\s*([^}]+)\}/i.exec(raw);
-  const sourceKey = keyMatch ? parseKey(keyMatch[1]!) : null;
+  if (semitones === 0 && preference === 'auto' && options.targetKey === undefined) {
+    return raw;
+  }
+
+  // Split while preserving original line endings (\r\n, \n, or \r)
+  const parts = raw.split(/(\r\n|\n|\r)/);
+
+  // Pass 1: find the first active {key:} / {k:} directive outside comments and tab blocks
+  let sourceKey: KeySignature | null = null;
+  let inTabScan = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const trimmed = (parts[i] ?? '').trim();
+    if (trimmed.startsWith('#')) continue;
+
+    const dirMatch = DIRECTIVE_LINE_REGEX.exec(trimmed);
+    const dirName = dirMatch?.[1]?.toLowerCase();
+    if (inTabScan) {
+      if (dirName === 'end_of_tab' || dirName === 'eot') {
+        inTabScan = false;
+      }
+      continue;
+    }
+    if (dirName === 'start_of_tab' || dirName === 'sot') {
+      inTabScan = true;
+      continue;
+    }
+    if ((dirName === 'key' || dirName === 'k') && dirMatch?.[2] !== undefined) {
+      sourceKey = parseKey(dirMatch[2]);
+      if (sourceKey) break;
+    }
+  }
+
   const targetKey =
     options.targetKey !== undefined
       ? options.targetKey
@@ -362,19 +399,48 @@ export function transposeChordProText(
         ? transposeKey(sourceKey, semitones, preference)
         : null;
 
-  let output = raw.replace(/\[([^\]]+)\]/g, (full, inner: string) => {
-    const chord = parseChord(inner);
-    if (!chord) return full;
-    const next = transposeChord(chord, semitones, targetKey, preference);
-    return `[${next.display}]`;
-  });
+  // Pass 2: transpose chords and {key:} only outside `#` comments and tab blocks
+  let inTab = false;
+  let keyReplaced = false;
 
-  if (keyMatch && targetKey) {
-    output = output.replace(
-      /(\{\s*(?:key|k)\s*:\s*)([^}]+)(\})/i,
-      `$1${targetKey.display}$3`,
-    );
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = parts[i] ?? '';
+    const trimmed = line.trim();
+
+    if (trimmed.startsWith('#')) {
+      continue;
+    }
+
+    const dirMatch = DIRECTIVE_LINE_REGEX.exec(trimmed);
+    const dirName = dirMatch?.[1]?.toLowerCase();
+
+    if (inTab) {
+      if (dirName === 'end_of_tab' || dirName === 'eot') {
+        inTab = false;
+      }
+      continue;
+    }
+
+    if (dirName === 'start_of_tab' || dirName === 'sot') {
+      inTab = true;
+      continue;
+    }
+
+    if ((dirName === 'key' || dirName === 'k') && KEY_DIRECTIVE_LINE_REGEX.test(line)) {
+      if (!keyReplaced && targetKey) {
+        parts[i] = line.replace(KEY_DIRECTIVE_LINE_REGEX, `$1${targetKey.display}$3`);
+        keyReplaced = true;
+      }
+      continue;
+    }
+
+    parts[i] = line.replace(/\[([^\]]+)\]/g, (full, inner: string) => {
+      const chord = parseChord(inner);
+      if (!chord) return full;
+      const next = transposeChord(chord, semitones, targetKey, preference);
+      return `[${next.display}]`;
+    });
   }
 
-  return output;
+  return parts.join('');
 }

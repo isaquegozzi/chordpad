@@ -130,6 +130,21 @@ export function playReferencePitch(frequency: number, durationSec = 1.6): void {
 export type BeatCallback = (beatIndex: number, beatsPerBar: number) => void;
 
 /**
+ * Derives beats per bar from a time signature string (e.g. "3/4" -> 3, "6/8" -> 6, "2/4" -> 2).
+ * Defaults to 4 when missing or invalid.
+ */
+export function parseBeatsPerBar(timeSignature?: string | null): number {
+  if (!timeSignature) return 4;
+  const match = /^\s*(\d{1,2})(?:\s*\/\s*(\d{1,2}))?\s*$/.exec(timeSignature);
+  if (!match) return 4;
+  const numerator = Number.parseInt(match[1]!, 10);
+  const denominator = match[2] ? Number.parseInt(match[2], 10) : 4;
+  if (Number.isNaN(numerator) || numerator < 1 || numerator > 12) return 4;
+  if (Number.isNaN(denominator) || denominator < 1) return 4;
+  return numerator;
+}
+
+/**
  * Precision Web Audio metronome using lookahead scheduling on AudioContext.currentTime.
  * Supports both audible clicks and silent visual-only beat callbacks for live stage use.
  */
@@ -140,6 +155,7 @@ export class MetronomeEngine {
   private running = false;
   private currentBeat = 0;
   private nextNoteTime = 0;
+  private runGeneration = 0;
   private timerId: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<BeatCallback>();
 
@@ -161,8 +177,16 @@ export class MetronomeEngine {
     }
   }
 
+  getBeatsPerBar(): number {
+    return this.beatsPerBar;
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
   }
 
   isRunning(): boolean {
@@ -188,6 +212,7 @@ export class MetronomeEngine {
 
   stop(): void {
     this.running = false;
+    this.runGeneration += 1;
     if (this.timerId !== null) {
       clearInterval(this.timerId);
       this.timerId = null;
@@ -207,6 +232,7 @@ export class MetronomeEngine {
     if (!this.running) return;
     const ctx = getAudioContext();
     const now = ctx ? ctx.currentTime : performance.now() / 1000;
+    const gen = this.runGeneration;
 
     while (this.nextNoteTime < now + this.scheduleAheadSec) {
       const beatIndex = this.currentBeat;
@@ -217,9 +243,10 @@ export class MetronomeEngine {
       }
 
       setTimeout(() => {
-        if (!this.running) return;
+        if (!this.running || this.runGeneration !== gen) return;
+        const safeBeat = beatIndex % this.beatsPerBar;
         for (const cb of this.listeners) {
-          cb(beatIndex, this.beatsPerBar);
+          cb(safeBeat, this.beatsPerBar);
         }
       }, delayMs);
 

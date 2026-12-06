@@ -1,13 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookmarkPlus, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { SheetRenderer } from '@/components/SheetRenderer';
-import {
-  applyCapo,
-  detectKey,
-  parseSong,
-  transposeDocument,
-  transposeKey,
-} from '@/core/music';
+import { prepareSharedSongPreview } from '@/core/share';
 import type { SongRecord } from '@/core/storage';
 import { getTranslations } from '@/i18n/translations';
 import { useChordPadStore } from '@/store/useChordPadStore';
@@ -24,6 +18,10 @@ export function SharedBannerView() {
   const t = getTranslations(settings.locale);
   const [transpose, setTranspose] = useState(0);
 
+  useEffect(() => {
+    setTranspose(0);
+  }, [sharedPayload]);
+
   const previewSongs = useMemo(() => {
     if (!sharedPayload) return [];
     if (sharedPayload.kind === 'song') {
@@ -32,7 +30,9 @@ export function SharedBannerView() {
           title: sharedPayload.title,
           artist: sharedPayload.artist ?? '',
           key: sharedPayload.key,
+          keyOverride: undefined as string | undefined,
           capo: sharedPayload.capo ?? 0,
+          capoOverride: undefined as number | undefined,
           tempo: sharedPayload.tempo,
           timeSignature: sharedPayload.timeSignature,
           content: sharedPayload.content,
@@ -43,8 +43,10 @@ export function SharedBannerView() {
     return sharedPayload.songs.map((s) => ({
       title: s.title,
       artist: s.artist ?? '',
-      key: s.keyOverride ?? s.key,
-      capo: s.capoOverride ?? s.capo ?? 0,
+      key: s.key,
+      keyOverride: s.keyOverride,
+      capo: s.capo ?? 0,
+      capoOverride: s.capoOverride,
       tempo: s.tempo,
       timeSignature: s.timeSignature,
       content: s.content,
@@ -71,11 +73,14 @@ export function SharedBannerView() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const baseKey = detectKey(parseSong(first.content));
-    const targetKey = baseKey
-      ? transposeKey(baseKey, transpose, settings.enharmonicPreference).display
-      : undefined;
-    openStageForSong(ephemeral, { keyOverride: targetKey, capoOverride: first.capo });
+    const preview = prepareSharedSongPreview(first, {
+      transposeOffset: transpose,
+      preference: settings.enharmonicPreference,
+    });
+    openStageForSong(ephemeral, {
+      keyOverride: preview.soundingKey?.display,
+      capoOverride: preview.effectiveCapo,
+    });
   };
 
   return (
@@ -156,14 +161,11 @@ export function SharedBannerView() {
       {/* Rendered Shared Song(s) */}
       <div className="mx-auto w-full max-w-4xl space-y-8 p-6">
         {previewSongs.map((item, idx) => {
-          const parsed = parseSong(item.content);
-          const transposed = transposeDocument(parsed, transpose, {
+          const preview = prepareSharedSongPreview(item, {
+            transposeOffset: sharedPayload.kind === 'song' ? transpose : 0,
             preference: settings.enharmonicPreference,
           });
-          const doc =
-            item.capo > 0
-              ? applyCapo(transposed, item.capo, settings.enharmonicPreference)
-              : transposed;
+          const displayKey = preview.soundingKey?.display;
 
           return (
             <article
@@ -173,7 +175,11 @@ export function SharedBannerView() {
               <header className="mb-4 border-b border-[var(--cp-border)] pb-3">
                 <h2 className="text-xl font-bold">{item.title}</h2>
                 <p className="text-xs text-[var(--cp-muted)]">
-                  {[item.artist, item.key ? `${t.keyLabel}: ${item.key}` : '', item.capo > 0 ? `Capo ${item.capo}` : '']
+                  {[
+                    item.artist,
+                    displayKey ? `${t.keyLabel}: ${displayKey}` : '',
+                    preview.effectiveCapo > 0 ? `Capo ${preview.effectiveCapo}` : '',
+                  ]
                     .filter(Boolean)
                     .join(' • ')}
                 </p>
@@ -182,7 +188,7 @@ export function SharedBannerView() {
                 )}
               </header>
               <SheetRenderer
-                doc={doc}
+                doc={preview.doc}
                 showChords
                 columns={1}
                 fontSizePx={settings.previewFontSize}

@@ -231,7 +231,10 @@ dialog::backdrop {
     overflow: visible !important;
   }
 
-  .no-print {
+  .no-print,
+  dialog.no-print,
+  dialog.no-print:modal,
+  dialog.no-print::backdrop {
     display: none !important;
   }
 

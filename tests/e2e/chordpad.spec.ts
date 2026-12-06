@@ -122,7 +122,9 @@ test.describe('ChordPad end-to-end flows', () => {
     await expect(page.getByRole('button', { name: /Cifra Offline Persistida/i })).toBeVisible();
   });
 
-  test('opens clean Print / PDF preview modal', async ({ page }) => {
+  test('opens clean Print / PDF preview modal and hides modal dialog in print media', async ({
+    page,
+  }) => {
     await page.goto('/');
 
     await page.getByRole('button', { name: /PDF \/ Imprimir|PDF \/ Print/i }).first().click();
@@ -130,5 +132,101 @@ test.describe('ChordPad end-to-end flows', () => {
     await expect(paper).toBeVisible();
     await expect(paper).toContainText('Estrada Aberta');
     await expect(paper).toContainText('Capo 3 (G)');
+
+    const dialog = page.locator('dialog.no-print');
+    await expect(dialog).toBeVisible();
+
+    // Emulate print media: <dialog> must be hidden while .print-only-container renders cleanly
+    await page.emulateMedia({ media: 'print' });
+    await expect(dialog).toBeHidden();
+    const printContainer = page.locator('.print-only-container');
+    await expect(printContainer).toBeVisible();
+    await expect(printContainer).toContainText('Estrada Aberta');
+  });
+
+  test('supports direct Gb key selection in Key Picker', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Luz da Manhã/i }).click();
+    await page.getByTestId('key-selector-btn').click();
+    await page.getByRole('button', { name: 'Gb', exact: true }).click();
+
+    await expect(page.getByTestId('key-selector-btn')).toContainText('Gb');
+    const preview = page.getByTestId('sheet-preview');
+    await expect(preview).toContainText('Gb7M');
+    await expect(preview).toContainText('Db/F');
+    await expect(preview).toContainText('Ebm7');
+
+    // Commit Gb transpose to source and confirm key remains Gb (does not collapse back to F#)
+    await page.getByTestId('key-selector-btn').click();
+    await page
+      .getByRole('button', { name: /Gravar transposição na cifra|Commit transpose to source/i })
+      .click();
+    await expect(page.getByTestId('key-selector-btn')).toContainText('Gb');
+    await expect(page.getByTestId('key-selector-btn')).not.toContainText('F#');
+    await expect(preview).toContainText('Gb7M');
+  });
+
+  test('keeps metronome running across live updates and renders dynamic beat dots in Stage Mode', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    // 1. AudioToolsModal live updates do not stop a running metronome
+    await page.getByRole('button', { name: /BPM|Metrônomo|Metronome/i }).first().click();
+    const audioToggle = page.getByTestId('audio-metronome-toggle');
+    await audioToggle.click();
+    await expect(audioToggle).toContainText(/Pausar|Pause/);
+
+    await page.getByRole('button', { name: 'Increase BPM' }).click();
+    await expect(audioToggle).toContainText(/Pausar|Pause/);
+
+    await page.getByRole('button', { name: '3/4', exact: true }).click();
+    await expect(audioToggle).toContainText(/Pausar|Pause/);
+    await expect(page.getByTestId('audio-metronome-dot')).toHaveCount(3);
+
+    await page.getByTestId('audio-metronome-mute').click();
+    await expect(audioToggle).toContainText(/Pausar|Pause/);
+    await page.keyboard.press('Escape');
+
+    // 2. Stage Mode metronome survives mute toggle and adapts beat dots from 4/4 -> 3/4
+    await page.getByRole('button', { name: /Repertórios/i }).click();
+    await page.getByTestId('launch-setlist-stage-btn').click();
+
+    await page.getByTestId('stage-metronome-toggle').click();
+    await expect(page.getByTestId('stage-metronome-dot')).toHaveCount(4);
+
+    // Toggling mute must NOT stop the stage metronome
+    await page.getByTestId('stage-metronome-mute').click();
+    await expect(page.getByTestId('stage-metronome-dot')).toHaveCount(4);
+
+    // Navigate to Amazing Grace (3/4): metronome keeps running with 3 dots
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('stage-song-title')).toHaveText('Amazing Grace');
+    await expect(page.getByTestId('stage-metronome-dot')).toHaveCount(3);
+  });
+
+  test('applies setlist keyOverride transposition when previewing a shared setlist URL', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Repertórios/i }).click();
+    await page.getByRole('button', { name: /Compartilhar link|Share link/i }).click();
+    const shareUrl = await page.getByTestId('share-url-input').inputValue();
+    expect(shareUrl).toContain('#s=');
+
+    const hash = new URL(shareUrl).hash;
+    await page.goto(`/${hash}`);
+
+    const sharedView = page.getByTestId('shared-preview-view');
+    await expect(sharedView).toBeVisible();
+
+    const amazingGraceCard = sharedView.locator('article', { hasText: 'Amazing Grace' });
+    await expect(amazingGraceCard).toContainText(/F/);
+    await expect(amazingGraceCard).toContainText('F7');
+    await expect(amazingGraceCard).toContainText('Bb');
+    await expect(amazingGraceCard).not.toContainText('G7');
   });
 });

@@ -87,7 +87,7 @@ export function isMinorChordToken(chord: ChordToken): boolean {
  */
 export function parseChord(raw: string): ChordToken | null {
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > 32) return null;
 
   if (NO_CHORD_REGEX.test(trimmed)) {
     return {

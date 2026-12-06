@@ -96,6 +96,11 @@ describe('parseChord', () => {
     for (const word of invalid) {
       expect(isValidChord(word), `unexpectedly accepted "${word}"`).toBe(false);
     }
+
+    // Reject oversized / ReDoS-shaped inputs immediately
+    const pathological = `C${'maj'.repeat(20)}!`;
+    expect(parseChord(pathological)).toBeNull();
+    expect(parseChord(`C${'7'.repeat(40)}`)).toBeNull();
   });
 });
 

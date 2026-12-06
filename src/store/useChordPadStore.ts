@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import {
   detectKey,
+  mod12,
+  parseKey,
   parseSong,
   transposeChordProText,
   type EnharmonicPreference,
@@ -59,6 +61,8 @@ interface ChordPadState {
 
   /** Non-destructive live transpose semitone offset for active song in editor */
   transposeOffset: number;
+  /** Optional explicit enharmonic target key selected directly from Key Picker (e.g. Gb vs F#) */
+  transposeTargetKey: string | null;
   /** Non-destructive live capo preview for active song */
   capoOverride: number | null;
 
@@ -81,7 +85,7 @@ interface ChordPadState {
   updateActiveSong: (patch: Partial<SongRecord>) => Promise<void>;
   deleteSong: (id: string) => Promise<void>;
 
-  setTransposeOffset: (offset: number) => void;
+  setTransposeOffset: (offset: number, targetKey?: string | null) => void;
   setCapoOverride: (capo: number | null) => void;
   commitTransposeToActiveSong: (preference?: EnharmonicPreference) => Promise<void>;
 
@@ -132,6 +136,7 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
   activeSongId: null,
   activeSetlistId: null,
   transposeOffset: 0,
+  transposeTargetKey: null,
   capoOverride: null,
   sharedPayload: null,
 
@@ -196,6 +201,7 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
       activeSongId: id,
       activeView: 'editor',
       transposeOffset: 0,
+      transposeTargetKey: null,
       capoOverride: null,
     }),
 
@@ -235,6 +241,7 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
       activeSongId: song.id,
       activeView: 'editor',
       transposeOffset: 0,
+      transposeTargetKey: null,
       capoOverride: null,
     }));
     const saved = await dbSaveSong(song);
@@ -302,32 +309,50 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
         setlists: updatedSetlists,
         activeSongId: nextActive,
         transposeOffset: 0,
+        transposeTargetKey: null,
         capoOverride: null,
       };
     });
   },
 
-  setTransposeOffset: (offset) => set({ transposeOffset: offset }),
+  setTransposeOffset: (offset, targetKey = null) =>
+    set({ transposeOffset: offset, transposeTargetKey: targetKey }),
 
   setCapoOverride: (capo) => set({ capoOverride: capo }),
 
   commitTransposeToActiveSong: async (pref) => {
     const state = get();
     const song = state.songs.find((s) => s.id === state.activeSongId);
-    if (!song || state.transposeOffset === 0) return;
+    if (!song) return;
 
-    const preference = pref ?? state.settings.enharmonicPreference;
+    const sourceKey = detectKey(parseSong(song.content));
+    const parsedExplicitTarget = state.transposeTargetKey
+      ? parseKey(state.transposeTargetKey)
+      : null;
+    const explicitTargetKey =
+      parsedExplicitTarget &&
+      (!sourceKey ||
+        (parsedExplicitTarget.root.pitchClass ===
+          mod12(sourceKey.root.pitchClass + state.transposeOffset) &&
+          parsedExplicitTarget.mode === sourceKey.mode))
+        ? parsedExplicitTarget
+        : null;
+    if (state.transposeOffset === 0 && !explicitTargetKey) return;
+
+    const preference = pref ?? (explicitTargetKey ? 'auto' : state.settings.enharmonicPreference);
     const nextContent = transposeChordProText(song.content, state.transposeOffset, {
+      ...(explicitTargetKey ? { targetKey: explicitTargetKey } : {}),
       preference,
     });
     const parsed = parseSong(nextContent);
-    const nextKey = parsed.metadata.key ?? detectKey(parsed)?.display ?? song.key;
+    const nextKey =
+      explicitTargetKey?.display ?? parsed.metadata.key ?? detectKey(parsed)?.display ?? song.key;
 
     await state.updateActiveSong({
       content: nextContent,
       key: nextKey,
     });
-    set({ transposeOffset: 0 });
+    set({ transposeOffset: 0, transposeTargetKey: null });
     get().showToast(
       state.settings.locale === 'en'
         ? `Transposed permanently to ${nextKey ?? ''}`
@@ -446,6 +471,9 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
       songs,
       setlists,
       activeSongId: songs[0]?.id ?? get().activeSongId,
+      transposeOffset: 0,
+      transposeTargetKey: null,
+      capoOverride: null,
     });
     return count;
   },
@@ -546,6 +574,7 @@ export const useChordPadStore = create<ChordPadState>((set, get) => ({
         activeView: 'editor',
         sharedPayload: null,
         transposeOffset: 0,
+        transposeTargetKey: null,
         capoOverride: null,
       }));
       get().showToast(

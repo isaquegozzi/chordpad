@@ -25,6 +25,8 @@ import {
   detectFormat,
   detectKey,
   getSemitoneDistance,
+  mod12,
+  parseKey,
   parseSong,
   suggestCapoPositions,
   transposeDocument,
@@ -41,6 +43,7 @@ export function EditorWorkspace() {
     activeSongId,
     settings,
     transposeOffset,
+    transposeTargetKey,
     capoOverride,
     updateActiveSong,
     setTransposeOffset,
@@ -77,10 +80,26 @@ export function EditorWorkspace() {
     [parsedRaw],
   );
 
+  const explicitTargetKey = useMemo(() => {
+    if (!transposeTargetKey || !detectedSourceKey) return null;
+    const parsed = parseKey(transposeTargetKey);
+    if (!parsed) return null;
+    const expectedPc = mod12(detectedSourceKey.root.pitchClass + transposeOffset);
+    if (parsed.root.pitchClass !== expectedPc || parsed.mode !== detectedSourceKey.mode) {
+      return null;
+    }
+    return parsed;
+  }, [transposeTargetKey, detectedSourceKey, transposeOffset]);
+
+  const effectivePreference: EnharmonicPreference = explicitTargetKey
+    ? 'auto'
+    : settings.enharmonicPreference;
+
   const soundingKey = useMemo(() => {
     if (!detectedSourceKey) return null;
+    if (explicitTargetKey) return explicitTargetKey;
     return transposeKey(detectedSourceKey, transposeOffset, settings.enharmonicPreference);
-  }, [detectedSourceKey, transposeOffset, settings.enharmonicPreference]);
+  }, [detectedSourceKey, explicitTargetKey, transposeOffset, settings.enharmonicPreference]);
 
   const effectiveCapo = capoOverride ?? activeSong?.capo ?? 0;
 
@@ -92,19 +111,24 @@ export function EditorWorkspace() {
   const renderedDoc = useMemo(() => {
     if (!parsedRaw) return null;
     const transposed = transposeDocument(parsedRaw, transposeOffset, {
-      preference: settings.enharmonicPreference,
+      ...(explicitTargetKey ? { targetKey: explicitTargetKey } : {}),
+      preference: effectivePreference,
     });
     return effectiveCapo > 0
-      ? applyCapo(transposed, effectiveCapo, settings.enharmonicPreference)
+      ? applyCapo(transposed, effectiveCapo, effectivePreference)
       : transposed;
-  }, [parsedRaw, transposeOffset, effectiveCapo, settings.enharmonicPreference]);
+  }, [parsedRaw, transposeOffset, explicitTargetKey, effectiveCapo, effectivePreference]);
 
   const playedKey = useMemo(() => {
     if (!soundingKey) return null;
     return effectiveCapo > 0
-      ? transposeKey(soundingKey, -effectiveCapo, settings.enharmonicPreference)
+      ? transposeKey(soundingKey, -effectiveCapo, effectivePreference)
       : soundingKey;
-  }, [soundingKey, effectiveCapo, settings.enharmonicPreference]);
+  }, [soundingKey, effectiveCapo, effectivePreference]);
+
+  const hasTransposeChange =
+    transposeOffset !== 0 ||
+    (explicitTargetKey !== null && explicitTargetKey.display !== detectedSourceKey?.display);
 
   if (!activeSong || !renderedDoc) {
     return (
@@ -159,7 +183,9 @@ export function EditorWorkspace() {
     const allKeys = [...ALL_MAJOR_KEYS, ...ALL_MINOR_KEYS];
     const target = allKeys.find((k) => k.display === targetKeyStr);
     if (!target) return;
-    setTransposeOffset(getSemitoneDistance(detectedSourceKey, target));
+    const offset = getSemitoneDistance(detectedSourceKey, target);
+    const isSourceKey = offset === 0 && target.display === detectedSourceKey.display;
+    setTransposeOffset(offset, isSourceKey ? null : target.display);
     setKeyMenuOpen(false);
   };
 
@@ -236,7 +262,12 @@ export function EditorWorkspace() {
                       <button
                         key={pref}
                         type="button"
-                        onClick={() => void updateSettings({ enharmonicPreference: pref })}
+                        onClick={() => {
+                          if (transposeTargetKey !== null) {
+                            setTransposeOffset(transposeOffset, null);
+                          }
+                          void updateSettings({ enharmonicPreference: pref });
+                        }}
                         className={[
                           'rounded px-1.5 py-0.5 font-medium',
                           settings.enharmonicPreference === pref
@@ -273,7 +304,7 @@ export function EditorWorkspace() {
                   )}
                 </div>
 
-                {transposeOffset !== 0 && (
+                {hasTransposeChange && (
                   <div className="flex gap-1.5 border-t border-[var(--cp-border)] pt-2">
                     <button
                       type="button"

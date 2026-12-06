@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { SheetRenderer } from '@/components/SheetRenderer';
-import { metronome } from '@/core/audio';
+import { metronome, parseBeatsPerBar } from '@/core/audio';
 import {
   applyCapo,
   detectKey,
@@ -91,20 +91,22 @@ export function StageMode() {
 
     const capo = currentOverride?.capoOverride ?? currentSong.capo ?? 0;
 
-    const transposed =
-      semitones !== 0
-        ? transposeDocument(baseDoc, semitones, {
-            targetKey: effectiveKey,
-            preference: settings.enharmonicPreference,
-          })
-        : baseDoc;
+    const effectivePreference = overrideKey ? 'auto' : settings.enharmonicPreference;
+    const needsTranspose =
+      semitones !== 0 || (overrideKey !== null && overrideKey.display !== sourceKey?.display);
+    const transposed = needsTranspose
+      ? transposeDocument(baseDoc, semitones, {
+          targetKey: effectiveKey,
+          preference: effectivePreference,
+        })
+      : baseDoc;
 
     const finalDoc =
-      capo > 0 ? applyCapo(transposed, capo, settings.enharmonicPreference) : transposed;
+      capo > 0 ? applyCapo(transposed, capo, effectivePreference) : transposed;
 
     const played =
       effectiveKey && capo > 0
-        ? transposeKey(effectiveKey, -capo, settings.enharmonicPreference)
+        ? transposeKey(effectiveKey, -capo, effectivePreference)
         : effectiveKey;
 
     return {
@@ -205,20 +207,14 @@ export function StageMode() {
     return () => cancelAnimationFrame(rafId);
   }, [stage.active, autoScroll, scrollSpeed]);
 
-  // Sync stage metronome BPM & stop cleanly on exit
+  const stageBpm = currentSong?.tempo ?? renderedDoc?.metadata.tempo ?? 90;
+  const stageBeatsPerBar = parseBeatsPerBar(
+    currentSong?.timeSignature ?? renderedDoc?.metadata.timeSignature,
+  );
+
+  // Lifecycle effect: subscribe while Stage Mode is active and stop cleanly only on exit/unmount
   useEffect(() => {
     if (!stage.active) return;
-    const bpm = currentSong?.tempo ?? 90;
-    const beats = currentSong?.timeSignature?.startsWith('3')
-      ? 3
-      : currentSong?.timeSignature?.startsWith('6')
-        ? 6
-        : currentSong?.timeSignature?.startsWith('2')
-          ? 2
-          : 4;
-    metronome.setBpm(bpm);
-    metronome.setBeatsPerBar(beats);
-    metronome.setMuted(metronomeMuted);
 
     const unsub = metronome.subscribe((beat) => setActiveBeat(beat));
     return () => {
@@ -227,14 +223,32 @@ export function StageMode() {
       setMetronomeOn(false);
       setActiveBeat(-1);
     };
-  }, [stage.active, currentSong?.tempo, currentSong?.timeSignature, metronomeMuted]);
+  }, [stage.active]);
+
+  // Live in-place metronome updates without stopping a running metronome
+  useEffect(() => {
+    if (!stage.active) return;
+    metronome.setBpm(stageBpm);
+  }, [stage.active, stageBpm]);
+
+  useEffect(() => {
+    if (!stage.active) return;
+    metronome.setBeatsPerBar(stageBeatsPerBar);
+  }, [stage.active, stageBeatsPerBar]);
+
+  useEffect(() => {
+    if (!stage.active) return;
+    metronome.setMuted(metronomeMuted);
+  }, [stage.active, metronomeMuted]);
 
   const toggleMetronome = useCallback(() => {
+    metronome.setBpm(stageBpm);
+    metronome.setBeatsPerBar(stageBeatsPerBar);
     metronome.setMuted(metronomeMuted);
     const running = metronome.toggle();
     setMetronomeOn(running);
     if (!running) setActiveBeat(-1);
-  }, [metronomeMuted]);
+  }, [stageBpm, stageBeatsPerBar, metronomeMuted]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -430,10 +444,15 @@ export function StageMode() {
         {/* Visual Metronome Beat Indicator + Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
           {metronomeOn && (
-            <div className="mr-1 flex items-center gap-1" aria-label="Metronome beat">
-              {[0, 1, 2, 3].map((b) => (
+            <div
+              data-testid="stage-metronome-dots"
+              className="mr-1 flex items-center gap-1"
+              aria-label="Metronome beat"
+            >
+              {Array.from({ length: stageBeatsPerBar }, (_, b) => (
                 <span
                   key={b}
+                  data-testid="stage-metronome-dot"
                   className={[
                     'h-2.5 w-2.5 rounded-full transition-transform',
                     activeBeat === b
@@ -449,6 +468,7 @@ export function StageMode() {
 
           <button
             type="button"
+            data-testid="stage-metronome-toggle"
             onClick={toggleMetronome}
             className={[
               'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium',
@@ -457,11 +477,12 @@ export function StageMode() {
             style={metronomeOn ? undefined : { borderColor: 'var(--stage-border)' }}
           >
             {metronomeMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-            <span>{currentSong.tempo ?? 90}</span>
+            <span>{stageBpm}</span>
           </button>
 
           <button
             type="button"
+            data-testid="stage-metronome-mute"
             onClick={() => {
               const next = !metronomeMuted;
               setMetronomeMuted(next);
